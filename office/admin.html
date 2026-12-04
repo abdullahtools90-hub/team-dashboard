@@ -224,7 +224,8 @@
       armed(rm, 'Remove', 'Sure? Tap', function () {
         return api('admin_active', { id: m.id, active: false }).then(function (d) { m.active = false; toast(d.warning || '✓ ' + m.name + ' removed. Link band.'); render(); });
       });
-      [wa, cp, op, nl, rm].forEach(function (x) { acts.appendChild(x); });
+      var ed = el('button', 'b gh', '✏️ Edit'); ed.type = 'button'; ed.onclick = function () { openEdit(m); };
+      [wa, cp, op, ed, nl, rm].forEach(function (x) { acts.appendChild(x); });
     } else {
       var on = el('button', 'b on-btn', 'Activate again'); on.type = 'button';
       armed(on, 'Activate again', 'Tap again', function () {
@@ -280,6 +281,27 @@
     var cp = el('button', 'big gh', '🔗 Copy link'); cp.type = 'button';
     cp.onclick = function () { copy(r.link).then(function () { toast('✓ Link copied'); }); }; s.appendChild(cp);
     var an = el('button', 'big gh', '＋ Add another'); an.type = 'button'; an.onclick = openAdd; s.appendChild(an);
+  }
+  // 5 Dec 2026: edit roll number / name (Drive folder name and the member's file rows follow)
+  function openEdit(m) {
+    var s = $('sheet'); s.innerHTML = '';
+    var h = el('div', 'sh'); h.appendChild(el('b', '', 'Edit member'));
+    var x = el('button', 'ibtn', '✕'); x.type = 'button'; x.onclick = closeSheet; h.appendChild(x); s.appendChild(h);
+    s.appendChild(el('div', 't2', 'Link wahi rahega. Folder ka naam bhi update ho jayega.'));
+    s.appendChild(el('label', '', 'Roll number'));
+    var r = el('input', 'f'); r.id = 'e_roll'; r.inputMode = 'numeric'; r.autocomplete = 'off'; r.value = m.id.replace(/^M/, ''); s.appendChild(r);
+    s.appendChild(el('label', '', 'Name'));
+    var n = el('input', 'f'); n.id = 'e_name'; n.autocomplete = 'off'; n.maxLength = 60; n.value = m.name || ''; s.appendChild(n);
+    var er = el('div', 'err'); s.appendChild(er);
+    var go = el('button', 'big add', '✓ Save'); go.type = 'button'; s.appendChild(go);
+    go.onclick = function () {
+      er.style.display = 'none'; go.disabled = true; go.innerHTML = ''; go.appendChild(el('div', 'mini')); go.appendChild(el('span', '', 'Saving…'));
+      api('admin_edit', { id: m.id, roll: r.value, name: n.value })
+        .then(function (d) { closeSheet(); toast(d.warning ? '⚠️ ' + d.warning : '✓ ' + d.id.replace(/^M/, '') + ' – ' + d.name + ' saved'); load(false); })
+        .catch(function (e) { go.disabled = false; go.textContent = '✓ Save'; er.textContent = /Unknown admin action/.test(e.message) ? 'Server update baqi hai (Apps Script ka naya version deploy karna hai).' : e.message; er.style.display = 'block'; });
+    };
+    $('ov').classList.add('show');
+    setTimeout(function () { n.focus(); }, 250);
   }
   function closeSheet() { $('ov').classList.remove('show'); }
   $('ov').addEventListener('click', function (e) { if (e.target === this) closeSheet(); });
