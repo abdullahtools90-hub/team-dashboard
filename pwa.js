@@ -52,6 +52,32 @@
     window.addEventListener('load', function () { navigator.serviceWorker.register(ROOT + 'sw.js', { scope: ROOT }).catch(function () {}); });
   }
 
+  // Pull down to refresh inside the installed app (taps the page's own Refresh button)
+  if (standalone) {
+    window.addEventListener('load', function () {
+      var y0 = null, dy = 0, ind = document.createElement('div');
+      ind.id = 'ptr';
+      ind.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>';
+      document.body.appendChild(ind);
+      var busy = function () { return document.querySelector('.modal.show,.ov.show,#pwaTip.show'); };
+      document.addEventListener('touchstart', function (e) { y0 = (window.scrollY <= 0 && !busy()) ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+      document.addEventListener('touchmove', function (e) {
+        if (y0 === null) return;
+        dy = Math.max(0, e.touches[0].clientY - y0);
+        ind.style.transform = 'translateY(' + (Math.min(dy, 110) - 70) + 'px) rotate(' + dy * 2 + 'deg)';
+      }, { passive: true });
+      document.addEventListener('touchend', function () {
+        if (y0 === null) return;
+        var btn = document.getElementById('refreshBtn') || document.getElementById('syncBtn');
+        if (dy > 80 && btn && !btn.disabled) {
+          ind.classList.add('go'); ind.style.transform = 'translateY(20px)'; btn.click();
+          setTimeout(function () { ind.classList.remove('go'); ind.style.transform = ''; }, 1200);
+        } else ind.style.transform = '';
+        y0 = null;
+      });
+    });
+  }
+
   if (standalone || !h) return;   // already an app, or no valid link -> no install button
 
   // 4) Install button

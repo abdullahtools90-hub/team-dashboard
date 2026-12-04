@@ -1,6 +1,6 @@
 /* Minimal service worker: lets the pages install as an app.
  * Pages: network first, cached copy only when offline. API calls and videos are never cached. */
-var CACHE = 'team-app-v1';
+var CACHE = 'team-app-v2';
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', function (e) {
