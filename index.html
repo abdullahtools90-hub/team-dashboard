@@ -118,6 +118,42 @@
     .gate b{font-size:20px;display:block;margin:10px 0 6px}
     .gate .big{font-size:42px}
     @keyframes fade{from{opacity:0}to{opacity:1}}
+
+    /* ---------- bulk select ---------- */
+    h2 .selbtn{margin-left:auto;text-transform:none;letter-spacing:0;font-size:13px;font-weight:700;color:var(--text);
+      background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 12px;cursor:pointer}
+    h2 .selbtn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+    .selall{display:none;align-items:center;gap:10px;margin:0 2px 10px;font-size:14px;font-weight:700;cursor:pointer}
+    .selmode .selall{display:flex}
+    .chk{display:none;flex:0 0 26px;height:26px;border-radius:8px;border:2px solid #3b4a6b;margin-top:9px;
+      place-items:center;color:#fff;transition:background .15s,border-color .15s}
+    .chk svg{width:16px;height:16px;opacity:0;transition:opacity .15s}
+    .selmode #pending .chk{display:grid}
+    .selmode #pending .actions{display:none}
+    .selmode #pending .card{cursor:pointer}
+    .card.sel{border-color:var(--accent);background:linear-gradient(180deg,#221d45,#1a1838)}
+    .card.sel .chk,.selall.all .chk{background:var(--accent);border-color:var(--accent)}
+    .card.sel .chk svg,.selall.all .chk svg{opacity:1}
+    .selall .chk{display:grid;margin:0}
+    .tagdl{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;color:#86efac;background:rgba(34,197,94,.14);
+      border:1px solid rgba(34,197,94,.4);border-radius:6px;padding:1px 6px}
+    .bulkbar{position:fixed;left:0;right:0;bottom:0;z-index:25;transform:translateY(110%);transition:transform .3s cubic-bezier(.2,.8,.2,1);
+      background:rgba(17,24,39,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);
+      padding:12px max(14px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom))}
+    .bulkbar.show{transform:none}
+    .bulkin{max-width:760px;margin:0 auto}
+    .bulktop{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:700;margin-bottom:10px}
+    .bulktop .bx{border:0;background:#1f2a40;color:var(--text);width:34px;height:34px;border-radius:10px;font-size:16px;cursor:pointer}
+    .bulkbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .bulkbtns .btn{justify-content:center;min-height:48px;font-size:15px}
+    .bdl{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+    .bdel{background:transparent;color:#fca5a5;border:1px solid rgba(239,68,68,.6)}
+    .bdel.armed{background:var(--red);color:#fff;border-color:var(--red);animation:shake .35s}
+    .bulkbtns .btn:disabled{opacity:.5}
+    .prog{height:6px;border-radius:99px;background:#1f2a40;overflow:hidden;margin-bottom:10px;display:none}
+    .prog.show{display:block}
+    .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
+    .selmode .wrap,.selmode.wrap{padding-bottom:190px}
   </style>
   <link rel="stylesheet" href="/team-dashboard/mobile.css?v=3">
 </head>
@@ -141,7 +177,8 @@
   </div>
   <div class="updated" id="updated"></div>
 
-  <h2><span class="dot"></span>Pending videos</h2>
+  <h2><span class="dot"></span>Pending videos<button class="selbtn" id="selBtn" type="button">☑ Select</button></h2>
+  <div class="selall" id="selAll"><span class="chk"></span><span>Select all</span></div>
   <div id="pending"><div class="sk"></div><div class="sk"></div></div>
 
   <h2><span class="dot g"></span>Recently completed</h2>
@@ -154,6 +191,14 @@
     <div class="frame" id="pframe"></div>
   </div>
 </div>
+<div class="bulkbar" id="bulkBar"><div class="bulkin">
+  <div class="bulktop"><span id="bulkCount">0 selected</span><button class="bx" id="bulkClose" type="button" aria-label="Close">✕</button></div>
+  <div class="prog" id="bulkProg"><i></i></div>
+  <div class="bulkbtns">
+    <button class="btn bdl" id="bulkDl" type="button"></button>
+    <button class="btn bdel" id="bulkDel" type="button"></button>
+  </div>
+</div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -168,12 +213,14 @@
     if (q && /^[a-f0-9]{64}$/.test(q)) TOKEN = q;
   }
   var loading = false, guard = null;
+  var SELMODE = false, BUSY = false, SEL = {}, DOWNLOADED = {}, PENDING = [];
 
   var ICON = {
     video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="15" height="14" rx="3"/><path d="m17 10 5-3v10l-5-3"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
     down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
     undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>'
   };
 
@@ -269,7 +316,12 @@
       var e = el('div', 'empty'); e.appendChild(el('div', 'big', '🎉')); e.appendChild(el('b', '', 'All caught up!'));
       e.appendChild(el('span', '', 'New videos will appear here automatically.')); p.appendChild(e);
     }
+    PENDING = data.pending;
+    var still = {}; data.pending.forEach(function (f) { if (SEL[f.id]) still[f.id] = true; }); SEL = still;
+    $('selBtn').style.display = data.pending.length ? '' : 'none';
+    if (!data.pending.length && SELMODE) setSelMode(false);
     data.pending.forEach(function (f, i) { var c = pendingCard(f); c.style.animationDelay = (i * 60) + 'ms'; p.appendChild(c); });
+    updateBulk();
 
     var d = $('done'); d.innerHTML = '';
     if (!data.done.length) d.appendChild(el('div', 'empty', 'Nothing completed yet.'));
@@ -302,10 +354,20 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePlayer(); });
 
   function pendingCard(f) {
-    var c = el('div', 'card');
+    var c = el('div', 'card' + (SEL[f.id] ? ' sel' : ''));
+    c.setAttribute('data-id', f.id);
+    var ck = el('div', 'chk'); ck.innerHTML = ICON.check; c.appendChild(ck);
     var th = el('div', 'thumb'); th.innerHTML = ICON.video; c.appendChild(th);
     var b = el('div', 'body');
-    b.appendChild(el('div', 'fname', f.name));
+    var fn = el('div', 'fname', f.name);
+    if (DOWNLOADED[f.id]) fn.appendChild(el('span', 'tagdl', '✓ Downloaded'));
+    b.appendChild(fn);
+    c.addEventListener('click', function () {
+      if (!SELMODE || BUSY) return;
+      if (SEL[f.id]) delete SEL[f.id]; else SEL[f.id] = true;
+      c.classList.toggle('sel', !!SEL[f.id]);
+      updateBulk();
+    });
     b.appendChild(el('div', 'meta', (f.sizeMb ? f.sizeMb + ' MB · ' : '') + 'Added ' + ago(f.detected)));
     var a = el('div', 'actions');
 
@@ -366,12 +428,124 @@
     return c;
   }
 
+
+  /* ---------- bulk select / download / delete ---------- */
+  function selIds() { return PENDING.filter(function (f) { return SEL[f.id]; }).map(function (f) { return f.id; }); }
+  function setSelMode(on) {
+    SELMODE = on;
+    if (!on) SEL = {};
+    $('app').classList.toggle('selmode', on);
+    $('selBtn').classList.toggle('on', on);
+    $('selBtn').textContent = on ? 'Cancel' : '☑ Select';
+    Array.prototype.forEach.call(document.querySelectorAll('#pending .card'), function (c) { c.classList.toggle('sel', !!SEL[c.getAttribute('data-id')]); });
+    updateBulk();
+  }
+  function updateBulk() {
+    var n = selIds().length, all = PENDING.length > 0 && n === PENDING.length;
+    $('bulkBar').classList.toggle('show', SELMODE);
+    $('selAll').classList.toggle('all', all);
+    $('selAll').querySelector('.chk').innerHTML = ICON.check;
+    $('selAll').lastChild.textContent = all ? 'Unselect all' : 'Select all (' + PENDING.length + ')';
+    if (BUSY) return;
+    $('bulkCount').textContent = n ? n + ' selected' : 'Videos pe tap karke select karo';
+    var dl = $('bulkDl'), del = $('bulkDel');
+    dl.innerHTML = ICON.down; dl.appendChild(el('span', '', 'Download' + (n ? ' (' + n + ')' : '')));
+    del.className = 'btn bdel'; del.innerHTML = ICON.trash; del.appendChild(el('span', '', 'Delete' + (n ? ' (' + n + ')' : '')));
+    dl.disabled = del.disabled = !n;
+    delArmed = false; clearTimeout(delTimer);
+  }
+  function progress(i, n, label) {
+    $('bulkProg').classList.toggle('show', n > 0);
+    $('bulkProg').firstChild.style.width = n ? Math.round(i / n * 100) + '%' : '0';
+    if (label) $('bulkCount').textContent = label;
+  }
+  function setBusy(on) {
+    BUSY = on;
+    $('bulkDl').disabled = $('bulkDel').disabled = on;
+    $('bulkClose').disabled = on; $('selBtn').disabled = on; $('refreshBtn').disabled = on || loading;
+    if (!on) { progress(0, 0); updateBulk(); }
+  }
+  function dlUrl(id) { return 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(id) + '&export=download&confirm=t'; }
+  function startDownload(id) {
+    // Each video downloads as its own file (no zip). Drive sends it as an attachment, so this page stays open.
+    var a = document.createElement('a');
+    a.href = dlUrl(id); a.rel = 'noopener noreferrer'; a.style.display = 'none';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { a.remove(); }, 2000);
+  }
+
+  $('selBtn').onclick = function () { if (!BUSY) setSelMode(!SELMODE); };
+  $('bulkClose').onclick = function () { if (!BUSY) setSelMode(false); };
+  $('selAll').onclick = function () {
+    if (BUSY) return;
+    var all = selIds().length === PENDING.length;
+    SEL = {}; if (!all) PENDING.forEach(function (f) { SEL[f.id] = true; });
+    setSelMode(true);
+  };
+
+  $('bulkDl').onclick = function () {
+    var ids = selIds(); if (!ids.length || BUSY) return;
+    setBusy(true);
+    var i = 0;
+    (function next() {
+      if (i >= ids.length) {
+        progress(1, 1, '✓ ' + ids.length + ' downloads shuru ho gaye');
+        render_marks();
+        setTimeout(function () {
+          setBusy(false);
+          toast('✓ ' + ids.length + ' video download ho rahi hain. Poori hone ke baad Delete dabao.', 'ok');
+        }, 1500);
+        return;
+      }
+      startDownload(ids[i]); DOWNLOADED[ids[i]] = true; i++;
+      progress(i, ids.length, 'Downloading ' + i + ' / ' + ids.length + '…');
+      setTimeout(next, 1800);
+    })();
+  };
+  function render_marks() {
+    Array.prototype.forEach.call(document.querySelectorAll('#pending .card'), function (c) {
+      var id = c.getAttribute('data-id'), fn = c.querySelector('.fname');
+      if (DOWNLOADED[id] && !fn.querySelector('.tagdl')) fn.appendChild(el('span', 'tagdl', '✓ Downloaded'));
+    });
+  }
+
+  var delArmed = false, delTimer = null;
+  $('bulkDel').onclick = function () {
+    var ids = selIds(); if (!ids.length || BUSY) return;
+    var del = $('bulkDel');
+    if (!delArmed) {
+      delArmed = true; del.className = 'btn bdel armed';
+      del.querySelector('span').textContent = 'Pakka? ' + ids.length + ' delete';
+      delTimer = setTimeout(updateBulk, 5000);
+      return;
+    }
+    clearTimeout(delTimer); delArmed = false;
+    setBusy(true);
+    var i = 0, ok = 0, fails = [];
+    (function next() {
+      if (i >= ids.length) {
+        setBusy(false); setSelMode(false);
+        toast(fails.length ? '✓ ' + ok + ' delete hui, ' + fails.length + ' nahi hui: ' + fails[0] : '✓ ' + ok + ' videos delete ho gayi. Undo ' + UNDO_MIN + ' min tak.', fails.length ? 'err' : 'ok');
+        load(false);
+        return;
+      }
+      var id = ids[i];
+      progress(i, ids.length, 'Deleting ' + (i + 1) + ' / ' + ids.length + '…');
+      api('complete', id).then(function () {
+        ok++;
+        var c = document.querySelector('#pending .card[data-id="' + id + '"]');
+        if (c) c.classList.add('out');
+      }).catch(function (err) { fails.push(err.message); })
+        .then(function () { i++; progress(i, ids.length); next(); });
+    })();
+  };
+
   if (!/^[a-f0-9]{64}$/.test(TOKEN)) {
     gate('Link incomplete', 'Admin ka bheja hua poora link kholein.');
   } else {
     $('refreshBtn').addEventListener('click', function () { load(true); });
-    setInterval(function () { if (document.visibilityState === 'visible') load(false); }, 120000);
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') load(false); });
+    setInterval(function () { if (document.visibilityState === 'visible' && !SELMODE && !BUSY) load(false); }, 120000);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && !BUSY) load(false); });
     window.addEventListener('hashchange', function () { location.reload(); });
     load(false);
   }
