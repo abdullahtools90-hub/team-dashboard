@@ -467,11 +467,12 @@
   }
   function dlUrl(id) { return 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(id) + '&export=download&confirm=t'; }
   function startDownload(id) {
-    // Each video downloads as its own file (no zip). Drive sends it as an attachment, so this page stays open.
-    var a = document.createElement('a');
-    a.href = dlUrl(id); a.rel = 'noopener noreferrer'; a.style.display = 'none';
-    document.body.appendChild(a); a.click();
-    setTimeout(function () { a.remove(); }, 2000);
+    // Each video gets its own hidden frame, so a slow Drive reply can't cancel the next download (one file each, no zip).
+    var f = document.createElement('iframe');
+    f.style.display = 'none'; f.setAttribute('aria-hidden', 'true');
+    f.src = dlUrl(id);
+    document.body.appendChild(f);
+    setTimeout(function () { f.remove(); }, 10 * 60 * 1000);
   }
 
   $('selBtn').onclick = function () { if (!BUSY) setSelMode(!SELMODE); };
