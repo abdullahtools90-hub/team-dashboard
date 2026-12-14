@@ -89,7 +89,7 @@
     .sw i{width:34px;height:20px;border-radius:99px;background:#334155;position:relative;transition:background .2s}
     .sw i:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .2s}
     .sw.on{color:#86efac;border-color:rgba(34,197,94,.5)} .sw.on i{background:var(--green)} .sw.on i:after{transform:translateX(14px)}
-    .dgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+    .dgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
     .dst{background:rgba(15,21,34,.7);border:1px solid var(--line);border-radius:12px;padding:8px 6px;text-align:center}
     .dst b{display:block;font-size:17px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .dst span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px}
@@ -114,11 +114,25 @@
     .dlim{width:70px;height:36px;border-radius:10px;border:1px solid var(--line);background:#0f1522;color:var(--text);padding:0 8px;font-size:16px;text-align:center}
     .dlim:disabled{opacity:.45}
     .dper{font-size:12px;color:var(--muted)}
-    .dsave{height:36px;padding:0 12px}
     .dtot{margin-left:auto;font-size:12px;color:var(--muted)}
-    @media (max-width:560px){.dgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.dst b{font-size:15px}}
+        .pool{margin-top:10px;background:rgba(15,21,34,.55);border:1px solid var(--line);border-radius:14px;padding:10px}
+    .ph{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+    .ph b{font-size:14.5px} .pm{font-size:12px;color:var(--muted)}
+    .prow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+    .prow .dst{padding:6px 4px;border-radius:10px} .prow .dst b{font-size:14px}
+    .pl{font-size:12px;color:var(--muted);margin-top:7px}
+    .pedit{display:flex;flex-direction:column;gap:10px}
+    .pe{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;background:rgba(15,21,34,.5)}
+    .pet{display:flex;gap:8px} .pet .f{flex:1}
+    .pex{height:46px;min-width:46px;justify-content:center;color:#fca5a5}
+    .padd{justify-content:center;min-height:44px;border-style:dashed!important}
+    .dpool{height:36px;border-radius:10px;border:1px solid var(--line);background:#0f1522;color:var(--text);padding:0 8px;font-size:14px;max-width:150px}
+    .dpool.none{border-color:var(--amber);color:#fde68a}
+    .dtog{min-width:52px}
+    #list.noanim .card{animation:none}
+    @media (max-width:560px){.dst b{font-size:15px}.prow .dst b{font-size:13px}.prow .dst span{font-size:9px}.dpool{max-width:128px}}
   </style>
-  <link rel="stylesheet" href="/team-dashboard/mobile.css?v=4">
+  <link rel="stylesheet" href="/team-dashboard/mobile.css?v=5">
 </head>
 <body>
 <div class="wrap" id="app">
@@ -210,7 +224,7 @@
     var p = sync ? api('admin_sync').then(function () { return api('admin_data'); }) : api('admin_data');
     p.then(function (d) {
       busy = false; $('syncBtn').classList.remove('spin');
-      data = d; render();
+      data = d; if (DIST) recalc(); render(); if (DIST) renderDist();
       $('upd').textContent = 'Updated ' + new Date().toLocaleTimeString();
       if (sync) toast('✓ Synced with Drive');
     }).catch(function (e) {
@@ -236,6 +250,7 @@
     var box = $('list'); box.innerHTML = '';
     if (!list.length) { box.appendChild(el('div', 'empty', 'Koi member nahi mila.')); return; }
     list.forEach(function (m, i) { var c = card(m); c.style.animationDelay = Math.min(i * 30, 400) + 'ms'; box.appendChild(c); });
+    if (!box.classList.contains('noanim')) setTimeout(function () { box.classList.add('noanim'); }, 900);
   }
 
   function card(m) {
@@ -282,8 +297,10 @@
   }
 
 
-  /* ---------- Auto videos (daily distribution from stock folder) ---------- */
-  var DIST = null, distBusy = false, distPoll = null;
+  /* ---------- Auto videos: teams (stock folders) -> members, daily ----------
+   * Every tap updates the screen at once; the save runs in the background.
+   * If the save fails, the change is put back and an error is shown. */
+  var DIST = null, distPoll = null;
   function fmtHour(h) { var ap = h < 12 ? 'AM' : 'PM', x = h % 12 || 12; return x + ':00 ' + ap; }
   function fmtN(n) { return n == null ? '–' : Number(n).toLocaleString(); }
   function dayLabel(d) {
@@ -292,45 +309,81 @@
   }
   function loadDist(force) {
     return api('admin_dist_data', { force: !!force }).then(function (d) {
-      DIST = d; renderDist(); if (data) render();
+      DIST = d; recalc(); renderDist(); refreshRows();
       clearTimeout(distPoll);
       if (d.running) distPoll = setTimeout(function () { loadDist(false); }, 15000);
     }).catch(function (e) { $('dist').innerHTML = ''; $('dist').appendChild(el('div', 'derr', 'Auto videos: ' + e.message)); });
   }
-  function distSave(extra, okMsg) {
-    if (distBusy) return Promise.resolve(); distBusy = true;
-    return api('admin_dist_save', extra).then(function (d) { distBusy = false; DIST = d; renderDist(); if (data) render(); if (okMsg) toast(okMsg); })
-      .catch(function (e) { distBusy = false; toast(e.message, true); renderDist(); });
+  /** Recount members / per-day per team on the phone, so member changes need no server reload. */
+  function recalc() {
+    if (!DIST) return;
+    var by = {}; DIST.pools.forEach(function (p) { p.members = 0; p.on = 0; p.perDay = 0; p.lastServed = 0; by[p.id] = p; });
+    var un = 0;
+    ((data && data.members) || []).forEach(function (m) {
+      if (!m.active) return;
+      var d = DIST.members[m.id]; if (!d) return;
+      var p = by[d.pool]; if (!p) { un++; return; }
+      p.members++; if (d.on && d.limit > 0) { p.on++; p.perDay += Number(d.limit); if (d.last > 0) p.lastServed++; }
+    });
+    if (data) DIST.unassigned = un;
+    DIST.perDay = DIST.pools.reduce(function (a, p) { return a + p.perDay; }, 0);
+  }
+  /** Save in the background; undo() runs if it fails. */
+  function bg(action, body, undo, okMsg) {
+    return api(action, body).then(function (r) { if (okMsg) toast(okMsg); return r; })
+      .catch(function (e) { if (undo) undo(); toast(e.message, true); throw e; });
   }
   function stat(v, l, cls) { var s = el('div', 'dst' + (cls ? ' ' + cls : '')); s.appendChild(el('b', '', v)); s.appendChild(el('span', '', l)); return s; }
+
   function renderDist() {
     var box = $('dist'); box.innerHTML = ''; if (!DIST) return;
     var c = DIST.cfg;
     var head = el('div', 'dhead');
     head.appendChild(el('b', '', '📦 Auto videos'));
-    var sw = el('button', 'sw' + (c.enabled ? ' on' : ''), ''); sw.type = 'button'; sw.setAttribute('aria-label', 'Auto on/off');
+    var sw = el('button', 'sw' + (c.enabled ? ' on' : ''), ''); sw.type = 'button';
     sw.appendChild(el('i')); sw.appendChild(el('span', '', c.enabled ? 'ON' : 'OFF'));
-    sw.onclick = function () { distSave({ enabled: !c.enabled }, !c.enabled ? '✓ Auto ON — roz ' + fmtHour(c.hour) + ' pe videos jayengi' : 'Auto OFF'); };
+    sw.onclick = function () {
+      var was = c.enabled; c.enabled = !was; renderDist();
+      bg('admin_dist_save', { enabled: c.enabled }, function () { c.enabled = was; renderDist(); },
+        c.enabled ? '✓ Auto ON — roz ' + fmtHour(c.hour) : 'Auto OFF')
+        .then(function (r) { if (r && r.cfg) { DIST.cfg = r.cfg; renderDist(); } }, function () {});
+    };
     head.appendChild(sw); box.appendChild(head);
 
-    var days = (DIST.stock != null && DIST.perDay) ? Math.floor(DIST.stock / DIST.perDay) : null;
     var g = el('div', 'dgrid');
-    g.appendChild(stat(fmtN(DIST.stock), 'Stock mein'));
+    g.appendChild(stat(fmtN(DIST.stock), 'Kul stock'));
     g.appendChild(stat(fmtN(DIST.perDay), 'Rozana'));
-    g.appendChild(stat(days == null ? '–' : days + ' din', 'Stock chalega', days != null && days < 3 ? 'low' : ''));
     g.appendChild(stat(fmtN(DIST.today), 'Aaj gayi'));
     g.appendChild(stat(fmtN(DIST.total), 'Total gayi'));
     box.appendChild(g);
 
-    if (DIST.stockErr) box.appendChild(el('div', 'derr', '⚠️ ' + DIST.stockErr));
-    else if (!c.stockId) box.appendChild(el('div', 'derr', '⚠️ Neeche Settings mein stock folder ka link daalo.'));
-    else if (days != null && days < 3) box.appendChild(el('div', 'derr', '⚠️ Stock kam hai — sirf ' + days + ' din ka. Aur videos upload karo.'));
+    // per-team table
+    if (!DIST.pools.length) box.appendChild(el('div', 'derr', '⚠️ Neeche ⚙️ Settings mein team banao aur uska stock folder daalo.'));
+    DIST.pools.forEach(function (p) {
+      var days = (p.stock != null && p.perDay) ? Math.floor(p.stock / p.perDay) : null;
+      var t = el('div', 'pool');
+      var h = el('div', 'ph'); h.appendChild(el('b', '', p.name));
+      h.appendChild(el('span', 'pm', p.members + ' members · ' + p.on + ' ON'));
+      t.appendChild(h);
+      var r = el('div', 'prow');
+      r.appendChild(stat(fmtN(p.stock), 'Stock'));
+      r.appendChild(stat(fmtN(p.perDay), 'Rozana'));
+      r.appendChild(stat(days == null ? '–' : days + ' din', 'Chalega', days != null && days < 3 ? 'low' : ''));
+      r.appendChild(stat(fmtN(p.today), 'Aaj'));
+      r.appendChild(stat(fmtN(p.total), 'Total'));
+      t.appendChild(r);
+      if (DIST.lastRun && p.on) t.appendChild(el('div', 'pl', 'Pichli dafa: ' + p.lastServed + ' / ' + p.on + ' members ko mili · ' + fmtN(p.last) + ' videos'));
+      if (p.err) t.appendChild(el('div', 'derr', '⚠️ ' + p.err));
+      else if (days != null && days < 3) t.appendChild(el('div', 'derr', '⚠️ Stock sirf ' + days + ' din ka. Is team ke folder mein aur videos daalo.'));
+      box.appendChild(t);
+    });
+    if (DIST.unassigned) box.appendChild(el('div', 'derr', '⚠️ ' + DIST.unassigned + ' members ki team select nahi — unhein videos nahi jayengi. Unke card pe team chuno.'));
 
     var info = el('div', 'dinfo');
     if (DIST.running) {
-      var r = DIST.running;
-      info.appendChild(el('div', 'drun', '⏳ Transfer chal raha hai: ' + r.moved + ' / ' + r.need + ' videos'));
-      var pb = el('div', 'dprog'), pi = el('i'); pi.style.width = Math.min(100, Math.round(r.moved / Math.max(r.need, 1) * 100)) + '%'; pb.appendChild(pi); info.appendChild(pb);
+      var rn = DIST.running;
+      info.appendChild(el('div', 'drun', '⏳ Transfer chal raha hai: ' + rn.moved + ' / ' + rn.need + ' videos'));
+      var pb = el('div', 'dprog'), pi = el('i'); pi.style.width = Math.min(100, Math.round(rn.moved / Math.max(rn.need, 1) * 100)) + '%'; pb.appendChild(pi); info.appendChild(pb);
     }
     info.appendChild(el('div', '', 'Agla auto: ' + (c.enabled ? (c.skipNext ? dayLabel(c.nextDate) + ' — SKIP ⏭' : dayLabel(c.nextDate) + ' ' + fmtHour(c.hour)) : 'OFF')));
     if (DIST.lastRun) info.appendChild(el('div', '', 'Pichla: ' + ago(DIST.lastRun.at) + ' · ' + DIST.lastRun.moved + ' gayi · ' + DIST.lastRun.status + (DIST.lastRun.source === 'manual' ? ' (Push)' : '')));
@@ -338,21 +391,59 @@
 
     var acts = el('div', 'dacts');
     var push = el('button', 'b dpush', '🚀 Push now'); push.type = 'button';
-    if (DIST.running || !c.stockId) push.disabled = true;
+    if (DIST.running || !DIST.pools.some(function (p) { return p.stockId; })) push.disabled = true;
     armed(push, '🚀 Push now', 'Pakka? ' + fmtN(DIST.perDay) + ' videos', function () {
-      return api('admin_dist_push').then(function (d) { toast('✓ Shuru! ' + d.need + ' videos 1-2 minute mein jani shuru hongi'); setTimeout(function () { loadDist(false); }, 4000); });
+      return api('admin_dist_push').then(function (d) {
+        DIST.running = { moved: 0, need: d.need, since: Date.now() }; renderDist();
+        toast('✓ Shuru! ' + d.need + ' videos 1-2 minute mein jani shuru hongi');
+        clearTimeout(distPoll); distPoll = setTimeout(function () { loadDist(false); }, 20000);
+      });
     });
     var sk = el('button', 'b gh' + (c.skipNext ? ' dskip' : ''), c.skipNext ? '↩ Skip hatao' : '⏭ Skip next'); sk.type = 'button';
     sk.disabled = !c.enabled;
-    sk.onclick = function () { distSave({ skipNext: !c.skipNext }, !c.skipNext ? '⏭ ' + dayLabel(c.nextDate) + ' ka auto skip' : '✓ Skip hata diya'); };
+    sk.onclick = function () {
+      var was = c.skipNext; c.skipNext = !was; renderDist();
+      bg('admin_dist_save', { skipNext: c.skipNext }, function () { c.skipNext = was; renderDist(); },
+        c.skipNext ? '⏭ ' + dayLabel(c.nextDate) + ' ka auto skip' : '✓ Skip hata diya');
+    };
     acts.appendChild(push); acts.appendChild(sk); box.appendChild(acts);
+    box.appendChild(settingsBox());
+  }
 
-    var det = document.createElement('details'); det.className = 'dset';
-    det.appendChild(el('summary', '', '⚙️ Settings'));
-    det.appendChild(el('label', '', 'Stock folder link (yahan saari videos daalo)'));
-    var su = el('input', 'f'); su.placeholder = 'https://drive.google.com/drive/folders/…'; su.value = c.stockId ? 'https://drive.google.com/drive/folders/' + c.stockId : '';
-    det.appendChild(su);
-    if (c.stockName) det.appendChild(el('div', 't2', '📁 ' + c.stockName));
+  function settingsBox() {
+    var c = DIST.cfg;
+    var det = document.createElement('details'); det.className = 'dset'; det.id = 'dset';
+    if (settingsBox.open) det.open = true;
+    det.addEventListener('toggle', function () { settingsBox.open = det.open; });
+    det.appendChild(el('summary', '', '⚙️ Settings — teams, time, default'));
+
+    det.appendChild(el('label', '', 'Teams aur unke stock folder'));
+    var wrap = el('div', 'pedit'); det.appendChild(wrap);
+    var rows = DIST.pools.map(function (p) { return { id: p.id, name: p.name, stockUrl: p.stockId ? 'https://drive.google.com/drive/folders/' + p.stockId : '' }; });
+    if (!rows.length) rows.push({ id: '', name: 'Team 1', stockUrl: '' });
+    function draw() {
+      wrap.innerHTML = '';
+      rows.forEach(function (r, i) {
+        var box = el('div', 'pe');
+        var top = el('div', 'pet');
+        var n = el('input', 'f'); n.value = r.name; n.placeholder = 'Team ' + (i + 1); n.oninput = function () { r.name = n.value; };
+        top.appendChild(n);
+        var x = el('button', 'ibtn pex', '✕'); x.type = 'button'; x.title = 'Team hatao';
+        x.onclick = function () { rows.splice(i, 1); draw(); };
+        top.appendChild(x); box.appendChild(top);
+        var l = el('input', 'f'); l.value = r.stockUrl; l.placeholder = 'Stock folder link — https://drive.google.com/drive/folders/…';
+        l.oninput = function () { r.stockUrl = l.value; };
+        box.appendChild(l);
+        var info = DIST.pools.filter(function (p) { return p.id === r.id; })[0];
+        if (info && info.stockName) box.appendChild(el('div', 't2', '📁 ' + info.stockName));
+        wrap.appendChild(box);
+      });
+      var add = el('button', 'b gh padd', '＋ Team add karo'); add.type = 'button';
+      add.onclick = function () { rows.push({ id: '', name: 'Team ' + (rows.length + 1), stockUrl: '' }); draw(); };
+      wrap.appendChild(add);
+    }
+    draw();
+
     det.appendChild(el('label', '', 'Roz kis waqt (Pakistan time)'));
     var hs = el('select', 'f'); for (var h = 0; h < 24; h++) { var o = el('option', '', fmtHour(h)); o.value = h; if (h === c.hour) o.selected = true; hs.appendChild(o); }
     det.appendChild(hs);
@@ -360,34 +451,80 @@
     var dl = el('input', 'f'); dl.type = 'number'; dl.inputMode = 'numeric'; dl.min = 0; dl.max = 2000; dl.value = c.defLimit; det.appendChild(dl);
     det.appendChild(el('div', 't2', 'Kisi member ko alag number dena ho to uske card mein likho.'));
     var sv = el('button', 'big add', '💾 Save settings'); sv.type = 'button';
-    sv.onclick = function () { distSave({ stockUrl: su.value.trim(), hour: Number(hs.value), defLimit: Number(dl.value) }, '✓ Settings saved'); };
+    sv.onclick = function () {
+      sv.disabled = true; sv.textContent = 'Saving…';
+      api('admin_dist_save', { pools: rows, hour: Number(hs.value), defLimit: Number(dl.value) }).then(function (r) {
+        var old = {}; DIST.pools.forEach(function (p) { old[p.id] = p; });
+        DIST.cfg = r.cfg;
+        DIST.pools = r.pools.map(function (p) {
+          var o = old[p.id] || {}; var same = o.stockId === p.stockId;
+          return Object.assign({ members: 0, on: 0, perDay: 0, today: 0, total: 0, last: 0, lastServed: 0 }, o,
+            { id: p.id, name: p.name, stockId: p.stockId, stock: same ? o.stock : null, stockName: same ? o.stockName : '', err: '' });
+        });
+        // members whose team was removed / who used the old default
+        var ids = {}; DIST.pools.forEach(function (p) { ids[p.id] = 1; });
+        Object.keys(DIST.members).forEach(function (k) {
+          var d = DIST.members[k]; if (!ids[d.pool]) d.pool = '';
+        });
+        recalc(); renderDist(); refreshRows(); toast('✓ Settings saved');
+        loadDist(true);   // fetch new stock counts quietly
+      }).catch(function (e) { sv.disabled = false; sv.textContent = '💾 Save settings'; toast(e.message, true); });
+    };
     det.appendChild(sv);
-    box.appendChild(det);
+    return det;
   }
 
-  /** Per-member row on each card: auto on/off + own daily number. */
+  /** Per-member row on each card: team, auto on/off, own daily number. Changes save on their own. */
   function distRow(m) {
-    if (!DIST || !m.active) return null;
-    var d = DIST.members[m.id] || { on: true, limit: DIST.cfg.defLimit, total: 0 };
-    var row = el('div', 'drow');
-    var t = el('button', 'dtog' + (d.on ? ' on' : ''), d.on ? '🔁 Auto ON' : '⏸ Auto OFF'); t.type = 'button';
+    var row = el('div', 'drow'); row.setAttribute('data-dist', m.id);
+    fillRow(row, m);
+    return row;
+  }
+  function fillRow(row, m) {
+    row.innerHTML = '';
+    if (!DIST || !m.active) { row.style.display = 'none'; return; }
+    row.style.display = '';
+    var d = DIST.members[m.id] || (DIST.members[m.id] = { on: true, limit: DIST.cfg.defLimit, pool: '', total: 0 });
+    var sel = el('select', 'dpool' + (d.pool ? '' : ' none'));
+    var o0 = el('option', '', DIST.pools.length ? '— Team chuno —' : '— Pehle team banao —'); o0.value = ''; sel.appendChild(o0);
+    DIST.pools.forEach(function (p) { var o = el('option', '', p.name); o.value = p.id; if (p.id === d.pool) o.selected = true; sel.appendChild(o); });
+    sel.onchange = function () {
+      var was = d.pool; d.pool = sel.value; sel.className = 'dpool' + (d.pool ? '' : ' none');
+      recalc(); renderDist();
+      bg('admin_dist_member', { id: m.id, pool: d.pool }, function () { d.pool = was; fillRow(row, m); recalc(); renderDist(); },
+        '✓ ' + m.name + ' → ' + (sel.options[sel.selectedIndex].text));
+    };
+    row.appendChild(sel);
+
+    var t = el('button', 'dtog' + (d.on ? ' on' : ''), d.on ? 'ON' : 'OFF'); t.type = 'button';
     t.onclick = function () {
-      t.disabled = true;
-      api('admin_dist_member', { id: m.id, on: !d.on }).then(function (r) { DIST.members[m.id] = Object.assign(d, r.member); toast(m.name + ': auto ' + (r.member.on ? 'ON' : 'OFF')); loadDist(false); })
-        .catch(function (e) { t.disabled = false; toast(e.message, true); });
+      var was = d.on; d.on = !was; fillRow(row, m); recalc(); renderDist();
+      bg('admin_dist_member', { id: m.id, on: d.on }, function () { d.on = was; fillRow(row, m); recalc(); renderDist(); });
     };
     row.appendChild(t);
+
     var inp = el('input', 'dlim'); inp.type = 'number'; inp.inputMode = 'numeric'; inp.min = 0; inp.max = 2000; inp.value = d.limit; inp.disabled = !d.on;
-    row.appendChild(inp); row.appendChild(el('span', 'dper', '/ din'));
-    var s = el('button', 'b gh dsave', 'Save'); s.type = 'button'; s.disabled = !d.on;
-    s.onclick = function () {
-      s.disabled = true; s.textContent = '…';
-      api('admin_dist_member', { id: m.id, limit: inp.value }).then(function (r) { DIST.members[m.id] = Object.assign(d, r.member); toast('✓ ' + m.name + ': ' + r.member.limit + ' videos roz'); loadDist(false); })
-        .catch(function (e) { s.disabled = false; s.textContent = 'Save'; toast(e.message, true); });
-    };
-    row.appendChild(s);
+    var mark = el('span', 'dper', '/ din');
+    function saveLimit() {
+      var v = Math.max(0, Math.min(2000, Math.floor(Number(inp.value) || 0)));
+      if (v === Number(d.limit)) return;
+      var was = d.limit; d.limit = v; inp.value = v; recalc(); renderDist();
+      mark.textContent = '…';
+      bg('admin_dist_member', { id: m.id, limit: v }, function () { d.limit = was; inp.value = was; recalc(); renderDist(); mark.textContent = '/ din'; })
+        .then(function () { mark.textContent = '✓'; setTimeout(function () { mark.textContent = '/ din'; }, 1500); }, function () {});
+    }
+    inp.addEventListener('change', saveLimit);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') inp.blur(); });
+    row.appendChild(inp); row.appendChild(mark);
     if (d.total) row.appendChild(el('span', 'dtot', fmtN(d.total) + ' gayi'));
-    return row;
+  }
+  /** Fill the member rows already on screen (no full list redraw). */
+  function refreshRows() {
+    if (!data) return;
+    var byId = {}; data.members.forEach(function (m) { byId[m.id] = m; });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dist]'), function (row) {
+      var m = byId[row.getAttribute('data-dist')]; if (m) fillRow(row, m);
+    });
   }
 
   // two-tap confirm, position never moves
