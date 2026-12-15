@@ -115,6 +115,14 @@
     .dlim:disabled{opacity:.45}
     .dper{font-size:12px;color:var(--muted)}
     .dtot{margin-left:auto;font-size:12px;color:var(--muted)}
+    .dpushb{height:36px;padding:0 12px;border:0;border-radius:10px;font-weight:800;font-size:13px;color:#fff;cursor:pointer;
+      background:linear-gradient(135deg,var(--accent),var(--accent2))}
+    .dpushb:disabled{opacity:.5}
+    .pone{display:flex;align-items:center;gap:6px;width:100%;margin-top:4px;padding:8px;border:1px dashed #3a3470;border-radius:12px;background:rgba(124,92,255,.08)}
+    .pone span{font-size:12.5px;color:var(--muted)}
+    .pone .dlim{width:80px}
+    .pone .go{height:36px;padding:0 14px;border:0;border-radius:10px;font-weight:800;color:#fff;background:var(--green);cursor:pointer}
+    .pone .no{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#1f2a40;color:var(--text);cursor:pointer}
         .pool{margin-top:10px;background:rgba(15,21,34,.55);border:1px solid var(--line);border-radius:14px;padding:10px}
     .ph{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
     .ph b{font-size:14.5px} .pm{font-size:12px;color:var(--muted)}
@@ -517,6 +525,33 @@
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') inp.blur(); });
     row.appendChild(inp); row.appendChild(mark);
     if (d.total) row.appendChild(el('span', 'dtot', fmtN(d.total) + ' gayi'));
+    // Manual push to just this member, any number, right now
+    var pb = el('button', 'dpushb', '🚀 Push'); pb.type = 'button';
+    pb.disabled = !d.pool || !!(DIST && DIST.running);
+    pb.title = d.pool ? 'Is member ko abhi videos bhejo' : 'Pehle team chuno';
+    pb.onclick = function () {
+      if (row.querySelector('.pone')) return;
+      var box = el('div', 'pone');
+      box.appendChild(el('span', '', 'Abhi bhejo:'));
+      var n = el('input', 'dlim'); n.type = 'number'; n.inputMode = 'numeric'; n.min = 1; n.max = 2000; n.value = d.limit || 50;
+      var go = el('button', 'go', 'Bhejo'); go.type = 'button';
+      var no = el('button', 'no', '✕'); no.type = 'button';
+      no.onclick = function () { box.remove(); };
+      go.onclick = function () {
+        var c = Math.floor(Number(n.value) || 0);
+        if (c < 1 || c > 2000) { toast('1 se 2000 tak number likho', true); return; }
+        go.disabled = true; go.textContent = '…';
+        api('admin_dist_push_one', { id: m.id, count: c }).then(function (r) {
+          box.remove();
+          toast('✓ ' + m.name + ' ko ' + r.need + ' videos 1-2 minute mein jani shuru');
+          if (DIST) { DIST.running = { moved: 0, need: r.need, since: Date.now() }; renderDist(); refreshRows(); }
+          clearTimeout(distPoll); distPoll = setTimeout(function () { loadDist(false); }, 20000);
+        }).catch(function (e) { go.disabled = false; go.textContent = 'Bhejo'; toast(e.message, true); });
+      };
+      box.appendChild(n); box.appendChild(go); box.appendChild(no);
+      row.appendChild(box); n.focus(); n.select();
+    };
+    row.appendChild(pb);
   }
   /** Fill the member rows already on screen (no full list redraw). */
   function refreshRows() {
