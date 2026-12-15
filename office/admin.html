@@ -114,6 +114,8 @@
     .dlim{width:70px;height:36px;border-radius:10px;border:1px solid var(--line);background:#0f1522;color:var(--text);padding:0 8px;font-size:16px;text-align:center}
     .dlim:disabled{opacity:.45}
     .dper{font-size:12px;color:var(--muted)}
+    .tpush{width:100%;justify-content:center;min-height:40px;margin-top:8px;font-size:13px}
+    .tpush.armed{background:var(--red);color:#fff}
     .dtot{margin-left:auto;font-size:12px;color:var(--muted)}
     .dpushb{height:36px;padding:0 12px;border:0;border-radius:10px;font-weight:800;font-size:13px;color:#fff;cursor:pointer;
       background:linear-gradient(135deg,var(--accent),var(--accent2))}
@@ -381,6 +383,18 @@
       r.appendChild(stat(fmtN(p.total), 'Total'));
       t.appendChild(r);
       if (DIST.lastRun && p.on) t.appendChild(el('div', 'pl', 'Pichli dafa: ' + p.lastServed + ' / ' + p.on + ' members ko mili · ' + fmtN(p.last) + ' videos'));
+      if (p.stockId && p.on) {
+        var tp = el('button', 'b gh tpush', '🚀 Sirf ' + p.name + ' ko push (' + fmtN(p.perDay) + ')'); tp.type = 'button';
+        if (DIST.running) tp.disabled = true;
+        armed(tp, tp.textContent, 'Pakka? ' + p.name + ' ko ' + fmtN(p.perDay) + ' videos', function () {
+          return api('admin_dist_push', { pool: p.id }).then(function (d) {
+            DIST.running = { moved: 0, need: d.need, since: Date.now() }; renderDist(); refreshRows();
+            toast('✓ ' + p.name + ': ' + d.need + ' videos 1-2 minute mein jani shuru');
+            clearTimeout(distPoll); distPoll = setTimeout(function () { loadDist(false); }, 20000);
+          });
+        });
+        t.appendChild(tp);
+      }
       if (p.err) t.appendChild(el('div', 'derr', '⚠️ ' + p.err));
       else if (days != null && days < 3) t.appendChild(el('div', 'derr', '⚠️ Stock sirf ' + days + ' din ka. Is team ke folder mein aur videos daalo.'));
       box.appendChild(t);
